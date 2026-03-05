@@ -17,6 +17,7 @@ import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.ui.ButtonGroup;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
@@ -29,6 +30,10 @@ import com.minimal.brick.breaker.free.ui.UiActorUtils;
 public class OptionScreen implements Screen{
 	private static final float OPTION_TITLE_WIDTH_RATIO = 0.25f;
 	private static final float OPTION_TITLE_Y_RATIO = 0.85f;
+	private static final float LANGUAGE_LABEL_SCALE_RATIO = 0.7f;
+	private static final float BUTTON_LABEL_MAX_WIDTH_RATIO = 0.9f;
+	private static final float BUTTON_LABEL_MAX_HEIGHT_RATIO = 0.82f;
+	private static final int BUTTON_SCALE_REFRESH_FRAMES = 6;
 	
 	final MyGdxGame game;
 	OrthographicCamera camera;
@@ -50,6 +55,8 @@ public class OptionScreen implements Screen{
 	private final float baseScreenHeight;
 	private BitmapFont optionTitleFont;
 	private GlyphLayout optionTitleLayout;
+	private GlyphLayout buttonLabelLayout;
+	private int buttonScaleRefreshFrames;
 	
 	public OptionScreen(final MyGdxGame gam){
 		game = gam;
@@ -83,12 +90,13 @@ public class OptionScreen implements Screen{
 			optionTitleFont = game.assets.get("fontTitre.ttf", BitmapFont.class);
 			optionTitleFont.setUseIntegerPositions(false);
 			optionTitleLayout = new GlyphLayout();
+			buttonLabelLayout = new GlyphLayout();
+			buttonScaleRefreshFrames = 0;
 			
 			optionTable = new Table();
 		
 			//Menu général
 			langueBouton = new TextButton(gam.langue.langage, menuButtonStyle);
-			applyLanguageButtonFontScale();
 			vitesseBouton = new TextButton(gam.langue.vitesse, menuButtonStyle);
 			sonBouton = new TextButton(gam.langue.sons, menuButtonStyle);
 			retourBouton = new TextButton("<", menuButtonStyle);
@@ -249,13 +257,14 @@ public class OptionScreen implements Screen{
 										        		englishBouton.setVisible(true);
 										        		espanolBouton.setVisible(true);	
 										            }})));										
+		requestOptionButtonScaleRefresh();
+		applyOptionButtonFontScales();
 	}
 
 	@Override
 	public void render(float delta) {
 		Gdx.gl.glClearColor(0.27f, 0.695f, 0.613f, 1);
 		Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-		applyLanguageButtonFontScale();
 		
 		game.batch.setProjectionMatrix(camera.combined);
 		game.batch.begin();
@@ -264,6 +273,7 @@ public class OptionScreen implements Screen{
 		game.batch.end();
 		
 		stage.act();
+		refreshOptionButtonScalesIfNeeded();
 		stage.draw();	
 		
 		 //Utilisation du bouton BACK
@@ -276,11 +286,12 @@ public class OptionScreen implements Screen{
 	public void resize(int width, int height) {
 		camera.setToOrtho(false, width, height);
 		stage.getViewport().update(width, height, true);
-		applyLanguageButtonFontScale();
 		updateOptionTitleLayout();
 		if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.WebGL) {
 			UiActorUtils.centerTextButtons(stage.getRoot());
 		}
+		requestOptionButtonScaleRefresh();
+		applyOptionButtonFontScales();
 	}
 
 	@Override
@@ -289,10 +300,11 @@ public class OptionScreen implements Screen{
 		Gdx.input.setInputProcessor(stage);
 		Gdx.input.setCatchKey(Keys.BACK, true);
 		game.actionResolver.showBanner();
-		applyLanguageButtonFontScale();
 		if (Gdx.app.getType() == com.badlogic.gdx.Application.ApplicationType.WebGL) {
 			UiActorUtils.centerTextButtons(stage.getRoot());
 		}
+		requestOptionButtonScaleRefresh();
+		applyOptionButtonFontScales();
 		if (listenersBound) {
 			return;
 		}
@@ -471,7 +483,8 @@ public class OptionScreen implements Screen{
 		rapideBouton.setText(game.langue.rapide);
 		onBouton.setText(game.langue.activé);
 		offBouton.setText(game.langue.désactivé);
-		applyLanguageButtonFontScale();
+		requestOptionButtonScaleRefresh();
+		applyOptionButtonFontScales();
 	}
 	
 	@Override
@@ -510,17 +523,138 @@ public class OptionScreen implements Screen{
 		optionTitleLayout.setText(optionTitleFont, titleText);
 	}
 
-	private void applyLanguageButtonFontScale() {
-		if (langueBouton == null || langueBouton.getLabel() == null) {
+	private void applyOptionButtonFontScales() {
+		if (optionTable != null) {
+			optionTable.validate();
+		}
+		applyButtonLabelScaleFromStyle(vitesseBouton, 1f);
+		float vitesseScaleX = getResolvedLabelScaleX(vitesseBouton);
+		float vitesseScaleY = getResolvedLabelScaleY(vitesseBouton);
+		applyButtonLabelScaleAbsolute(langueBouton, vitesseScaleX * LANGUAGE_LABEL_SCALE_RATIO, vitesseScaleY * LANGUAGE_LABEL_SCALE_RATIO);
+		applyButtonLabelScaleFromStyle(sonBouton, 1f);
+		applyButtonLabelScaleFromStyle(lentBouton, 1f);
+		applyButtonLabelScaleFromStyle(normalBouton, 1f);
+		applyButtonLabelScaleFromStyle(rapideBouton, 1f);
+		applyButtonLabelScaleFromStyle(englishBouton, 1f);
+		applyButtonLabelScaleFromStyle(francaisBouton, 1f);
+		applyButtonLabelScaleFromStyle(espanolBouton, 1f);
+		applyButtonLabelScaleFromStyle(onBouton, 1f);
+		applyButtonLabelScaleFromStyle(offBouton, 1f);
+	}
+
+	private void applyButtonLabelScaleFromStyle(TextButton button, float relativeScale) {
+		if (button == null || button.getLabel() == null || button.getStyle() == null || button.getStyle().font == null) {
 			return;
 		}
-		float baseScaleX = 1f;
-		float baseScaleY = 1f;
-		if (vitesseBouton != null && vitesseBouton.getLabel() != null) {
-			baseScaleX = vitesseBouton.getLabel().getFontScaleX();
-			baseScaleY = vitesseBouton.getLabel().getFontScaleY();
+		float baseScaleX = button.getStyle().font.getScaleX();
+		float baseScaleY = button.getStyle().font.getScaleY();
+		if (!Float.isFinite(baseScaleX) || baseScaleX <= 0f) {
+			baseScaleX = 1f;
 		}
-		langueBouton.getLabel().setFontScale(baseScaleX, baseScaleY);
-		langueBouton.invalidateHierarchy();
+		if (!Float.isFinite(baseScaleY) || baseScaleY <= 0f) {
+			baseScaleY = 1f;
+		}
+		applyButtonLabelScaleAbsolute(button, baseScaleX * relativeScale, baseScaleY * relativeScale);
+	}
+
+	private void applyButtonLabelScaleAbsolute(TextButton button, float targetScaleX, float targetScaleY) {
+		if (button == null || button.getLabel() == null) {
+			return;
+		}
+		float safeScaleX = sanitizeScale(targetScaleX);
+		float safeScaleY = sanitizeScale(targetScaleY);
+		Label label = button.getLabel();
+		label.setWrap(false);
+		float fitFactor = computeTextFitFactor(button, safeScaleX, safeScaleY);
+		if (fitFactor < 1f) {
+			label.setFontScale(safeScaleX * fitFactor, safeScaleY * fitFactor);
+		} else {
+			label.setFontScale(safeScaleX, safeScaleY);
+		}
+		button.invalidateHierarchy();
+	}
+
+	private float computeTextFitFactor(TextButton button, float targetScaleX, float targetScaleY) {
+		if (button == null || button.getStyle() == null || button.getStyle().font == null) {
+			return 1f;
+		}
+		float buttonWidth = button.getWidth();
+		if (buttonWidth <= 0f) {
+			buttonWidth = button.getPrefWidth();
+		}
+		float buttonHeight = button.getHeight();
+		if (buttonHeight <= 0f) {
+			buttonHeight = button.getPrefHeight();
+		}
+		if (buttonWidth <= 0f || buttonHeight <= 0f) {
+			return 1f;
+		}
+
+		BitmapFont font = button.getStyle().font;
+		float oldScaleX = font.getScaleX();
+		float oldScaleY = font.getScaleY();
+		font.getData().setScale(targetScaleX, targetScaleY);
+		buttonLabelLayout.setText(font, button.getText());
+		float scaledTextWidth = buttonLabelLayout.width;
+		float scaledTextHeight = buttonLabelLayout.height;
+		font.getData().setScale(oldScaleX, oldScaleY);
+
+		float fitFactor = 1f;
+		float maxTextWidth = buttonWidth * BUTTON_LABEL_MAX_WIDTH_RATIO;
+		if (scaledTextWidth > maxTextWidth && scaledTextWidth > 0f) {
+			fitFactor = Math.min(fitFactor, maxTextWidth / scaledTextWidth);
+		}
+		float maxTextHeight = buttonHeight * BUTTON_LABEL_MAX_HEIGHT_RATIO;
+		if (scaledTextHeight > maxTextHeight && scaledTextHeight > 0f) {
+			fitFactor = Math.min(fitFactor, maxTextHeight / scaledTextHeight);
+		}
+		return fitFactor;
+	}
+
+	private void requestOptionButtonScaleRefresh() {
+		buttonScaleRefreshFrames = BUTTON_SCALE_REFRESH_FRAMES;
+	}
+
+	private void refreshOptionButtonScalesIfNeeded() {
+		if (buttonScaleRefreshFrames <= 0) {
+			return;
+		}
+		applyOptionButtonFontScales();
+		buttonScaleRefreshFrames--;
+	}
+
+	private float sanitizeScale(float scale) {
+		if (!Float.isFinite(scale) || scale <= 0f) {
+			return 1f;
+		}
+		return scale;
+	}
+
+	private float getResolvedLabelScaleX(TextButton button) {
+		if (button == null || button.getLabel() == null) {
+			return 1f;
+		}
+		float labelScale = button.getLabel().getFontScaleX();
+		if (Float.isFinite(labelScale) && labelScale > 0f) {
+			return labelScale;
+		}
+		if (button.getStyle() != null && button.getStyle().font != null) {
+			return button.getStyle().font.getScaleX();
+		}
+		return 1f;
+	}
+
+	private float getResolvedLabelScaleY(TextButton button) {
+		if (button == null || button.getLabel() == null) {
+			return 1f;
+		}
+		float labelScale = button.getLabel().getFontScaleY();
+		if (Float.isFinite(labelScale) && labelScale > 0f) {
+			return labelScale;
+		}
+		if (button.getStyle() != null && button.getStyle().font != null) {
+			return button.getStyle().font.getScaleY();
+		}
+		return 1f;
 	}
 }
