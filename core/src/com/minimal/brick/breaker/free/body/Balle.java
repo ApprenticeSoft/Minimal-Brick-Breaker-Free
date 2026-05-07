@@ -13,7 +13,6 @@ import com.badlogic.gdx.physics.box2d.FixtureDef;
 import com.badlogic.gdx.physics.box2d.World;
 import com.badlogic.gdx.physics.box2d.BodyDef.BodyType;
 import com.badlogic.gdx.utils.Array;
-import com.badlogic.gdx.utils.TimeUtils;
 import com.minimal.brick.breaker.free.Donnees;
 import com.minimal.brick.breaker.free.GameConstants;
 
@@ -26,9 +25,9 @@ public class Balle extends CircleShape{
 	Camera camera;
 	public boolean balleActive, startImpulse, balleLaserContact;
     private Vector2 vectorSpeed;
-    public float maxSpeed, vitesseJeu;
-    public int initY, rebond;
-    public long balleLaserTime;
+	public float maxSpeed, vitesseJeu;
+	public int initY, rebond;
+	public float balleLaserTimer;
 	
 	public Balle(World world, Camera camera, float posX, float posY){
 		super();
@@ -52,7 +51,7 @@ public class Balle extends CircleShape{
 					break;
 		}
 		
-		maxSpeed = GameConstants.vitesseBalle * GameConstants.vitesseBalleScale * vitesseJeu * camera.viewportHeight;
+		maxSpeed = computeTargetMaxSpeed();
 		
 		bodyDef = new BodyDef();
         this.setRadius(rayon);	
@@ -71,7 +70,7 @@ public class Balle extends CircleShape{
 	
 	public void active(){
 		//Limitation de la vitesse de la balle	
-		maxSpeed = GameConstants.vitesseBalle * GameConstants.vitesseBalleScale * vitesseJeu * camera.viewportHeight;	
+		maxSpeed = computeTargetMaxSpeed();
 		vectorSpeed = body.getLinearVelocity();		
 		body.setLinearVelocity(vectorSpeed.clamp(maxSpeed, maxSpeed));
 		
@@ -79,7 +78,11 @@ public class Balle extends CircleShape{
 		if(startImpulse && !balleActive && !Gdx.input.isTouched()){
 			balleActive = true;
 			initY = MathUtils.random(-3,3);
-			body.applyLinearImpulse(initY, 5, body.getPosition().x, body.getPosition().y, true);
+			Vector2 launchDirection = new Vector2(initY, 10f).nor();
+			if (launchDirection.isZero()) {
+				launchDirection.set(0f, 1f);
+			}
+			body.setLinearVelocity(launchDirection.scl(maxSpeed));
 		}
 
 		//La balle ne sort pas de l'écran
@@ -104,9 +107,18 @@ public class Balle extends CircleShape{
 				body.setLinearVelocity(0,0);
 		}
 		
-		//La balle laser ne dure que 3,6 secondes
-		if (balleLaserContact && TimeUtils.millis() - balleLaserTime > 3600)
+	}
+
+	public void updateTimers(float delta){
+		if(!balleLaserContact)
+			return;
+
+		balleLaserTimer += delta;
+		if(balleLaserTimer > 3.6f){
 			this.body.setUserData("Balle");
+			balleLaserContact = false;
+			balleLaserTimer = 0f;
+		}
 	}
 	
 	public void drawOmbre(SpriteBatch batch, TextureRegion textureRegion){
@@ -133,7 +145,9 @@ public class Balle extends CircleShape{
 	}
 	
 	public void setVitesse(float vitesseBalles){
-		maxSpeed = vitesseBalles * GameConstants.vitesseBalleScale * vitesseJeu * camera.viewportHeight;;
+		float vitesseBalleRatio = GameConstants.vitesseBalleNormale == 0f ? 1f : vitesseBalles / GameConstants.vitesseBalleNormale;
+		float vitesseJeuRatio = GameConstants.vitesseJeuNormale == 0f ? 1f : vitesseJeu / GameConstants.vitesseJeuNormale;
+		maxSpeed = computeBaseVerticalSpeed() * vitesseBalleRatio * vitesseJeuRatio * GameConstants.vitesseBalleScale;
 	}
 	
 	public static void detruire(Array<Balle> array, World world){
@@ -144,5 +158,15 @@ public class Balle extends CircleShape{
         		array.removeIndex(i);
         	}
         }
+	}
+
+	private float computeTargetMaxSpeed() {
+		float vitesseBalleRatio = GameConstants.vitesseBalleNormale == 0f ? 1f : GameConstants.vitesseBalle / GameConstants.vitesseBalleNormale;
+		float vitesseJeuRatio = GameConstants.vitesseJeuNormale == 0f ? 1f : vitesseJeu / GameConstants.vitesseJeuNormale;
+		return computeBaseVerticalSpeed() * vitesseBalleRatio * vitesseJeuRatio * GameConstants.vitesseBalleScale;
+	}
+
+	private float computeBaseVerticalSpeed() {
+		return camera.viewportHeight / GameConstants.BASE_BALL_CROSS_SCREEN_SECONDS;
 	}
 }

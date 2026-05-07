@@ -289,7 +289,7 @@ public class NiveauxScreen implements Screen{
 			epileptiqueBouton.setTouchable(Touchable.enabled);
 		}
 		
-		stage.act();
+		stage.act(Math.min(delta, 1f / 15f));
 		stage.draw();	
 		
 		 //Utilisation du bouton BACK

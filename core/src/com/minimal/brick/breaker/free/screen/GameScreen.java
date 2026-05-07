@@ -40,7 +40,6 @@ import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Array;
-import com.badlogic.gdx.utils.TimeUtils;
 import com.minimal.brick.breaker.free.Couleurs;
 import com.minimal.brick.breaker.free.Donnees;
 import com.minimal.brick.breaker.free.LevelHandler;
@@ -62,6 +61,10 @@ public class GameScreen extends InputAdapter implements Screen{
 	private static final int OBJECT_DROP_CHANCE_ON_LASER_HIT = 29; // 24% +20% ~= 29%
 	private static final float WEB_END_SCREEN_LABEL_BASE_SCALE = 0.5f;
 	private static final float MOBILE_END_SCREEN_LABEL_BASE_SCALE = 2f;
+	private static final float MAX_FRAME_DELTA = 1f / 15f;
+	private static final int MAX_PHYSICS_STEPS_PER_FRAME = 5;
+	private static final float LASER_SHOT_INTERVAL = 0.2f;
+	private static final int MAX_LASER_SHOTS = 14;
 
 	final MyGdxGame game;
 	OrthographicCamera camera;
@@ -103,7 +106,6 @@ public class GameScreen extends InputAdapter implements Screen{
 	private Sons sons;
 	private Sound sonLaser, sonNiveauFini, sonPerdu;
 
-	long lastDropTime;
 	private int couleurEdit, couleurMin, couleurMax;
 	private int appliedColorGroup;
 	float spawnX, spawnY;
@@ -120,6 +122,7 @@ public class GameScreen extends InputAdapter implements Screen{
 	private Cell<Label> tablePerduLabelCell;
 	private Cell<TextButton> tablePerduReplayCell;
 	private Cell<TextButton> tablePerduMenuCell;
+	private float physicsAccumulator;
 	
 	Box2DDebugRenderer debugRenderer; 
 	
@@ -144,14 +147,16 @@ public class GameScreen extends InputAdapter implements Screen{
 		}
 		couleurs = new Couleurs(couleurEdit);
 		sons = new Sons(game, GameConstants.groupeSelectione);
-		GameConstants.vitesseBalleScale = webBuild ? 1.5f : 1f;
+		GameConstants.vitesseBalleScale = 1f;
 		GameConstants.vitesseBalle = GameConstants.vitesseBalleNormale;
 		GameConstants.ecart = GameConstants.barreNormale;
 		GameConstants.bouclierActif = false;
-		GameConstants.laserActif = false;
-		GameConstants.tirs = 0;
-		GameConstants.viesPerdues = 0;
-		GameConstants.BOX_STEP = 1/60f;
+			GameConstants.laserActif = false;
+			GameConstants.laserTimer = 0f;
+			GameConstants.tirs = 0;
+			GameConstants.vitesseBalleTimer = 0f;
+			GameConstants.viesPerdues = 0;
+			GameConstants.BOX_STEP = 1/60f;
 		GameConstants.pause = false;
 		GameConstants.niveauFini = false;
 		
@@ -365,6 +370,8 @@ public class GameScreen extends InputAdapter implements Screen{
 	
 	@Override
 	public void render(float delta) {  
+		float frameDelta = Math.min(delta, MAX_FRAME_DELTA);
+
 		if (appliedColorGroup != couleurEdit) {
 			couleurs.setGroupe(couleurEdit);
 			for (Brique brique : briques) {
@@ -375,145 +382,18 @@ public class GameScreen extends InputAdapter implements Screen{
 		
 		Gdx.gl.glClearColor(couleurs.getCouleur5().r, couleurs.getCouleur5().g, couleurs.getCouleur5().b, 1);
 		Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-		
-		for(Balle balle : balles){
-			balle.active();
-		}
 
-		// Déplacement de la barre
-		barre.deplacement();
-		bouclier.actif();
-        
-		// Fin du niveau
-		if(briques.size == 0 && !GameConstants.niveauFini){
-			sonNiveauFini.play();
-			GameConstants.niveauFini = true;
-			GameConstants.BOX_STEP = 0;
-			imagePause.addAction(Actions.alpha(0.75f, 0.25f));
+		updateEndState();
+		updateAdVisibility();
+		updatePauseControls();
 
-			if (!adBreakSent) {
-				adBreakSent = true;
-				game.actionResolver.onNaturalBreak();
-			}
-			
+		if(!GameConstants.pause && !GameConstants.niveauFini)
+			stepPhysics(frameDelta);
+		else
+			physicsAccumulator = 0f;
+	        
+		updateEndState();
 
-			if(GameConstants.niveauSelectione == 25 && GameConstants.groupeSelectione == GameConstants.NombreDeGroupes){
-				if(Donnees.getGroupe() == GameConstants.NombreDeGroupes)
-					Donnees.setGroupe(Donnees.getGroupe() + 1);
-				
-				Donnees.setNiveau(1);
-				jeuFini.addAction(Actions.moveTo(Gdx.graphics.getWidth()/2 - jeuFini.getWidth()/2, Gdx.graphics.getHeight()/2 - jeuFini.getHeight()/2));
-				jeuFini.addAction(Actions.alpha(1, 0.5f));
-			}
-			else if(GameConstants.niveauSelectione == Donnees.getNiveau() && GameConstants.groupeSelectione == Donnees.getGroupe()){
-				if(Donnees.getNiveau() < 25){
-					Donnees.setNiveau(Donnees.getNiveau() + 1);
-					tableFin.setVisible(true);
-					tableFin.addAction(Actions.moveTo(Gdx.graphics.getWidth()/2, tableFin.getY(), 0.2f));
-				}
-				else if(Donnees.getNiveau() == 25 && GameConstants.groupeSelectione == Donnees.getGroupe() && Donnees.getGroupe() < GameConstants.NombreDeGroupes){
-					Donnees.setNiveau(1);
-					Donnees.setGroupe(Donnees.getGroupe() + 1);
-					groupeFini.addAction(Actions.moveTo(Gdx.graphics.getWidth()/2 - groupeFini.getWidth()/2, Gdx.graphics.getHeight()/2 - groupeFini.getHeight()/2));
-					groupeFini.addAction(Actions.alpha(1, 0.5f));
-				}
-			}
-			else{
-				tableFin.setVisible(true);
-				tableFin.addAction(Actions.moveTo(Gdx.graphics.getWidth()/2, tableFin.getY(), 0.2f));
-			}
-		}
-		
-		// Niveau perdu
-		if(GameConstants.viesPerdues == 3 && !GameConstants.niveauFini){
-			sonPerdu.play();
-			GameConstants.niveauFini = true;
-			GameConstants.BOX_STEP = 0;
-			imagePause.addAction(Actions.alpha(0.75f, 0.25f));
-			tablePerdu.addAction(Actions.moveTo(Gdx.graphics.getWidth()/2, tablePerdu.getY(), 0.2f));
-
-			if (!adBreakSent) {
-				adBreakSent = true;
-				game.actionResolver.onNaturalBreak();
-			}
-		}
-
-		boolean shouldShowBanner = GameConstants.pause || GameConstants.niveauFini;
-		if (shouldShowBanner != bannerVisible) {
-			bannerVisible = shouldShowBanner;
-			if (bannerVisible) {
-				game.actionResolver.showBanner();
-			} else {
-				game.actionResolver.hideBanner();
-			}
-		}
-
-		if (pauseBouton != null) {
-			pauseBouton.setVisible(canTogglePause());
-		}
-		
-        world.step(GameConstants.BOX_STEP, GameConstants.BOX_VELOCITY_ITERATIONS, GameConstants.BOX_POSITION_ITERATIONS);
-        
-        // Mettre le jeu en pause
-        if (isPauseTogglePressed() && canTogglePause()){
-			togglePause();
-		}
-        
-        // Apparition des objets
-        if(spawn){
-        	//Jamais plus de 4 objets en même temps
-        	if(objets.size < 4){													
-        	Objets objet = new Objets(world, camera, spawnX, spawnY, barre, balles, lasers);
-        	objets.add(objet);
-        	}
-        	spawn = false;
-        }
-        
-        //Apparition du laser
-        if(GameConstants.laserActif){
-			if(TimeUtils.millis() - GameConstants.laserTime > 200){
-				if(Donnees.getSon())
-					sonLaser.play();
-				if(GameConstants.tirs%2 == 0){
-					Laser laser = new Laser(world, camera, barre.body.getPosition().x - 0.7f*barre.getWidth(), barre.body.getPosition().y + barre.getHeight());
-					lasers.add(laser);
-				}
-				else{
-					Laser laser = new Laser(world, camera, barre.body2.getPosition().x + 0.7f*barre.getWidth(), barre.body.getPosition().y + barre.getHeight());
-					lasers.add(laser);
-				}
-				GameConstants.laserTime = TimeUtils.millis();
-				GameConstants.tirs++;
-			}
-			else if(GameConstants.tirs == 14){
-				GameConstants.laserActif = false;
-				GameConstants.tirs = 0;
-			}
-		}
-        //Vie perdue - Apparition d'une balle & réinitialisation des powerups
-        if(balles.size == 0){
-    		balle = new Balle(world, camera, barre.body.getPosition().x, (barre.body.getPosition().y + camera.viewportWidth/50 + camera.viewportHeight/100));
-    		balles.add(balle);
-    		GameConstants.vitesseBalle = GameConstants.vitesseBalleNormale;
-    		GameConstants.ecart = GameConstants.barreNormale;
-    		GameConstants.laserActif = false;
-    		GameConstants.tirs = 0;  	
-    		GameConstants.viesPerdues++;
-        }
-        
-        // Destruction des briques, balles, lasers et objets
-		Brique.detruire(briques, world);
-        Laser.detruire(lasers, world, camera.viewportHeight);
-        Balle.detruire(balles, world);
-        Objets.detruire(objets, world);
-               
-        //Gestion de la vitesse de la balle
-        if(GameConstants.vitesseBalle == GameConstants.vitesseBalleMin && (TimeUtils.millis() - GameConstants.vitesseBalleTime) > 5100)
-        	GameConstants.vitesseBalle = GameConstants.vitesseBalleNormale;
-        else if(GameConstants.vitesseBalle == GameConstants.vitesseBalleMax && (TimeUtils.millis() - GameConstants.vitesseBalleTime) > 5000)
-        	GameConstants.vitesseBalle = GameConstants.vitesseBalleNormale;
-        
-          
 		// debugRenderer.render(world, camera.combined);
 		
 		/**********************************Affichage des graphismes************************************/
@@ -551,7 +431,7 @@ public class GameScreen extends InputAdapter implements Screen{
 		bouclier.draw(game.batch, regionBarre);
 		game.batch.end();
 		
-        stage.act(delta);
+        stage.act(frameDelta);
         stage.draw();
 		/**********************************************************************************************/
 	}
@@ -674,10 +554,10 @@ public class GameScreen extends InputAdapter implements Screen{
 				    		if(balle.body == b){
 				    			balle.rebond = 0;
 				    		
-					    		if(!balle.balleLaserContact){
-				    				balle.balleLaserContact = true;
-				    				balle.balleLaserTime = TimeUtils.millis();
-				    			}
+						    		if(!balle.balleLaserContact){
+					    				balle.balleLaserContact = true;
+					    				balle.balleLaserTimer = 0f;
+					    			}
 				    		}
 				    	}
 				    	
@@ -770,10 +650,7 @@ public class GameScreen extends InputAdapter implements Screen{
 				if(briques.size > 0)
 					briques.removeRange(0, briques.size-1);
 				
-				//Sortie de la pause
-				GameConstants.BOX_STEP = 1/60f;
-				
-				//Transfert vers le niveau suivant s'il y en a encore un
+					//Transfert vers le niveau suivant s'il y en a encore un
 				if(GameConstants.niveauSelectione < 25)
 					GameConstants.niveauSelectione +=1;
 				else if(GameConstants.niveauSelectione == 25 && GameConstants.groupeSelectione < GameConstants.NombreDeGroupes){
@@ -806,9 +683,8 @@ public class GameScreen extends InputAdapter implements Screen{
 				world.destroyBody(brique.body);
 				}
 				briques.removeRange(0, briques.size-1);
-				GameConstants.BOX_STEP = 1/60f;
-				dispose();
-				game.setScreen(new GameScreen(game));
+					dispose();
+					game.setScreen(new GameScreen(game));
 			}
 		});
 		
@@ -819,9 +695,8 @@ public class GameScreen extends InputAdapter implements Screen{
 				world.destroyBody(brique.body);
 				}
 				briques.removeRange(0, briques.size-1);
-				GameConstants.BOX_STEP = 1/60f;
-				dispose();
-				game.setScreen(new GameScreen(game));
+					dispose();
+					game.setScreen(new GameScreen(game));
 			}
 		});
 		
@@ -843,10 +718,9 @@ public class GameScreen extends InputAdapter implements Screen{
 		
 		resumeBouton.addListener(new ClickListener(){
 			@Override
-			public void clicked(InputEvent event, float x, float y){
-				GameConstants.pause = false;
-		       	GameConstants.BOX_STEP = 1/60f;
-		       	imagePause.addAction(Actions.alpha(0, 0.25f));
+				public void clicked(InputEvent event, float x, float y){
+					GameConstants.pause = false;
+			       	imagePause.addAction(Actions.alpha(0, 0.25f));
 		       	tablePause.addAction(Actions.moveTo(2 * Gdx.graphics.getWidth(),
 							tablePause.getY(), 
 							0.25f));
@@ -937,7 +811,6 @@ public class GameScreen extends InputAdapter implements Screen{
 		balle.startImpulse = true;
 		balles.add(balle);
 		balle.body.applyLinearImpulse(speed.x, speed.y, balle.body.getPosition().x, balle.body.getPosition().y, true);
-		lastDropTime = TimeUtils.nanoTime();
 	}
 
 	@Override
@@ -985,6 +858,192 @@ public class GameScreen extends InputAdapter implements Screen{
 		return texture;
 	}
 
+	private void stepPhysics(float frameDelta) {
+		physicsAccumulator += frameDelta;
+		int steps = 0;
+		while(physicsAccumulator >= GameConstants.BOX_STEP && steps < MAX_PHYSICS_STEPS_PER_FRAME) {
+			fixedStep();
+			world.step(GameConstants.BOX_STEP, GameConstants.BOX_VELOCITY_ITERATIONS, GameConstants.BOX_POSITION_ITERATIONS);
+			physicsAccumulator -= GameConstants.BOX_STEP;
+			steps++;
+		}
+		if(steps == MAX_PHYSICS_STEPS_PER_FRAME && physicsAccumulator >= GameConstants.BOX_STEP)
+			physicsAccumulator = 0f;
+
+		updateTimers(frameDelta);
+		cleanupWorldObjects();
+	}
+
+	private void fixedStep() {
+		for(Balle balle : balles)
+			balle.active();
+		barre.deplacement();
+		bouclier.actif();
+	}
+
+	private void updateTimers(float delta) {
+		for(Balle balle : balles)
+			balle.updateTimers(delta);
+
+		updateLaser(delta);
+		updateBallSpeedPowerup(delta);
+	}
+
+	private void updateLaser(float delta) {
+		if(!GameConstants.laserActif)
+			return;
+
+		GameConstants.laserTimer += delta;
+		while(GameConstants.laserActif && GameConstants.laserTimer >= LASER_SHOT_INTERVAL && GameConstants.tirs < MAX_LASER_SHOTS) {
+			GameConstants.laserTimer -= LASER_SHOT_INTERVAL;
+			if(Donnees.getSon())
+				sonLaser.play();
+
+			if(GameConstants.tirs % 2 == 0) {
+				Laser laser = new Laser(world, camera, barre.body.getPosition().x - 0.7f * barre.getWidth(), barre.body.getPosition().y + barre.getHeight());
+				lasers.add(laser);
+			}
+			else {
+				Laser laser = new Laser(world, camera, barre.body2.getPosition().x + 0.7f * barre.getWidth(), barre.body.getPosition().y + barre.getHeight());
+				lasers.add(laser);
+			}
+			GameConstants.tirs++;
+		}
+
+		if(GameConstants.tirs >= MAX_LASER_SHOTS) {
+			GameConstants.laserActif = false;
+			GameConstants.tirs = 0;
+			GameConstants.laserTimer = 0f;
+		}
+	}
+
+	private void updateBallSpeedPowerup(float delta) {
+		if(GameConstants.vitesseBalle == GameConstants.vitesseBalleNormale)
+			return;
+
+		GameConstants.vitesseBalleTimer += delta;
+		if(GameConstants.vitesseBalle == GameConstants.vitesseBalleMin && GameConstants.vitesseBalleTimer > 5.1f)
+			resetBallSpeedPowerup();
+		else if(GameConstants.vitesseBalle == GameConstants.vitesseBalleMax && GameConstants.vitesseBalleTimer > 5f)
+			resetBallSpeedPowerup();
+	}
+
+	private void resetBallSpeedPowerup() {
+		GameConstants.vitesseBalle = GameConstants.vitesseBalleNormale;
+		GameConstants.vitesseBalleTimer = 0f;
+	}
+
+	private void cleanupWorldObjects() {
+		spawnObjectsIfNeeded();
+		if(balles.size == 0)
+			loseLifeAndSpawnBall();
+
+		Brique.detruire(briques, world);
+		Laser.detruire(lasers, world, camera.viewportHeight);
+		Balle.detruire(balles, world);
+		Objets.detruire(objets, world);
+	}
+
+	private void spawnObjectsIfNeeded() {
+		if(!spawn)
+			return;
+
+		if(objets.size < 4) {
+			Objets objet = new Objets(world, camera, spawnX, spawnY, barre, balles, lasers);
+			objets.add(objet);
+		}
+		spawn = false;
+	}
+
+	private void loseLifeAndSpawnBall() {
+		balle = new Balle(world, camera, barre.body.getPosition().x, barre.body.getPosition().y + camera.viewportWidth / 50 + camera.viewportHeight / 100);
+		balles.add(balle);
+		GameConstants.vitesseBalle = GameConstants.vitesseBalleNormale;
+		GameConstants.vitesseBalleTimer = 0f;
+		GameConstants.ecart = GameConstants.barreNormale;
+		GameConstants.laserActif = false;
+		GameConstants.laserTimer = 0f;
+		GameConstants.tirs = 0;
+		GameConstants.viesPerdues++;
+	}
+
+	private void updateEndState() {
+		if(briques.size == 0 && !GameConstants.niveauFini)
+			finishWonLevel();
+		else if(GameConstants.viesPerdues == 3 && !GameConstants.niveauFini)
+			finishLostLevel();
+	}
+
+	private void finishWonLevel() {
+		sonNiveauFini.play();
+		GameConstants.niveauFini = true;
+		physicsAccumulator = 0f;
+		imagePause.addAction(Actions.alpha(0.75f, 0.25f));
+		sendAdBreakOnce();
+
+		if(GameConstants.niveauSelectione == 25 && GameConstants.groupeSelectione == GameConstants.NombreDeGroupes) {
+			if(Donnees.getGroupe() == GameConstants.NombreDeGroupes)
+				Donnees.setGroupe(Donnees.getGroupe() + 1);
+
+			Donnees.setNiveau(1);
+			jeuFini.addAction(Actions.moveTo(Gdx.graphics.getWidth() / 2 - jeuFini.getWidth() / 2, Gdx.graphics.getHeight() / 2 - jeuFini.getHeight() / 2));
+			jeuFini.addAction(Actions.alpha(1, 0.5f));
+		}
+		else if(GameConstants.niveauSelectione == Donnees.getNiveau() && GameConstants.groupeSelectione == Donnees.getGroupe()) {
+			if(Donnees.getNiveau() < 25) {
+				Donnees.setNiveau(Donnees.getNiveau() + 1);
+				tableFin.setVisible(true);
+				tableFin.addAction(Actions.moveTo(Gdx.graphics.getWidth() / 2, tableFin.getY(), 0.2f));
+			}
+			else if(Donnees.getNiveau() == 25 && GameConstants.groupeSelectione == Donnees.getGroupe() && Donnees.getGroupe() < GameConstants.NombreDeGroupes) {
+				Donnees.setNiveau(1);
+				Donnees.setGroupe(Donnees.getGroupe() + 1);
+				groupeFini.addAction(Actions.moveTo(Gdx.graphics.getWidth() / 2 - groupeFini.getWidth() / 2, Gdx.graphics.getHeight() / 2 - groupeFini.getHeight() / 2));
+				groupeFini.addAction(Actions.alpha(1, 0.5f));
+			}
+		}
+		else {
+			tableFin.setVisible(true);
+			tableFin.addAction(Actions.moveTo(Gdx.graphics.getWidth() / 2, tableFin.getY(), 0.2f));
+		}
+	}
+
+	private void finishLostLevel() {
+		sonPerdu.play();
+		GameConstants.niveauFini = true;
+		physicsAccumulator = 0f;
+		imagePause.addAction(Actions.alpha(0.75f, 0.25f));
+		tablePerdu.addAction(Actions.moveTo(Gdx.graphics.getWidth() / 2, tablePerdu.getY(), 0.2f));
+		sendAdBreakOnce();
+	}
+
+	private void sendAdBreakOnce() {
+		if(adBreakSent)
+			return;
+		adBreakSent = true;
+		game.actionResolver.onNaturalBreak();
+	}
+
+	private void updateAdVisibility() {
+		boolean shouldShowBanner = GameConstants.pause || GameConstants.niveauFini;
+		if(shouldShowBanner == bannerVisible)
+			return;
+
+		bannerVisible = shouldShowBanner;
+		if(bannerVisible)
+			game.actionResolver.showBanner();
+		else
+			game.actionResolver.hideBanner();
+	}
+
+	private void updatePauseControls() {
+		if(pauseBouton != null)
+			pauseBouton.setVisible(canTogglePause());
+
+		if(isPauseTogglePressed() && canTogglePause())
+			togglePause();
+	}
+
 	private boolean canTogglePause() {
 		return GameConstants.viesPerdues < 3 && briques.size != 0 && !GameConstants.niveauFini;
 	}
@@ -992,12 +1051,10 @@ public class GameScreen extends InputAdapter implements Screen{
 	private void togglePause() {
 		if (GameConstants.pause) {
 			GameConstants.pause = false;
-			GameConstants.BOX_STEP = 1 / 60f;
 			imagePause.addAction(Actions.alpha(0, 0.25f));
 			tablePause.addAction(Actions.moveTo(2 * Gdx.graphics.getWidth(), tablePause.getY(), 0.25f));
 		} else {
 			GameConstants.pause = true;
-			GameConstants.BOX_STEP = 0;
 			imagePause.addAction(Actions.alpha(0.75f, 0.25f));
 			tablePause.addAction(Actions.moveTo(Gdx.graphics.getWidth()/2 - tablePause.getWidth()/2, tablePause.getY(), 0.25f));
 		}

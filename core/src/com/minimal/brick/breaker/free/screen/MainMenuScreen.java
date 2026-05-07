@@ -71,7 +71,7 @@ public class MainMenuScreen implements Screen {
 							Gdx.graphics.getWidth()/2 - titleLayout.width/2,
 							85*Gdx.graphics.getHeight()/100);
 		game.batch.end();
-		stage.act();
+		stage.act(Math.min(delta, 1f / 15f));
 		stage.draw();
 		
 		if (Gdx.input.isKeyJustPressed(Keys.BACK))	

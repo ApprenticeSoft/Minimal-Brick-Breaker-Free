@@ -272,7 +272,7 @@ public class OptionScreen implements Screen{
 		optionTitleFont.draw(game.batch, optionTitleLayout, Gdx.graphics.getWidth() / 2f - optionTitleLayout.width / 2f, OPTION_TITLE_Y_RATIO * Gdx.graphics.getHeight());
 		game.batch.end();
 		
-		stage.act();
+		stage.act(Math.min(delta, 1f / 15f));
 		refreshOptionButtonScalesIfNeeded();
 		stage.draw();	
 		

@@ -13,7 +13,6 @@ import com.badlogic.gdx.physics.box2d.PolygonShape;
 import com.badlogic.gdx.physics.box2d.World;
 import com.badlogic.gdx.physics.box2d.BodyDef.BodyType;
 import com.badlogic.gdx.utils.Array;
-import com.badlogic.gdx.utils.TimeUtils;
 import com.minimal.brick.breaker.free.GameConstants;
 
 public class Objets extends PolygonShape{
@@ -121,15 +120,15 @@ public class Objets extends PolygonShape{
 				GameConstants.ecart = GameConstants.barreMin;
 			else if(GameConstants.ecart == GameConstants.barreMax)
 				GameConstants.ecart = GameConstants.barreNormale;
-		}
-		else if(type == 3){												//Diminution de la vitesse
-			GameConstants.vitesseBalleTime = TimeUtils.millis();
-			GameConstants.vitesseBalle = GameConstants.vitesseBalleMin;	
-		}
-		else if(type == 4){												//Augmentation de la vitesse
-			GameConstants.vitesseBalleTime = TimeUtils.millis();
-			GameConstants.vitesseBalle = GameConstants.vitesseBalleMax;	
-		}
+			}
+			else if(type == 3){												//Diminution de la vitesse
+				GameConstants.vitesseBalleTimer = 0f;
+				GameConstants.vitesseBalle = GameConstants.vitesseBalleMin;	
+			}
+			else if(type == 4){												//Augmentation de la vitesse
+				GameConstants.vitesseBalleTimer = 0f;
+				GameConstants.vitesseBalle = GameConstants.vitesseBalleMax;	
+			}
 		else if(type == 5){												//Balle suplémentaire
 			Balle balle = new Balle(world, camera, this.body.getPosition().x, this.body.getPosition().y);
 			balle.balleActive = true;
@@ -161,11 +160,11 @@ public class Objets extends PolygonShape{
 			balles.get(balleRandom).body.setUserData("BalleLaser");
 			balles .get(balleRandom). balleLaserContact = false;
 		}
-		else if(type == 9){												//Activation du laser
-			GameConstants.laserActif = true;
-			GameConstants.tirs = 0;
-			GameConstants.laserTime = TimeUtils.millis();
-		}
+			else if(type == 9){												//Activation du laser
+				GameConstants.laserActif = true;
+				GameConstants.tirs = 0;
+				GameConstants.laserTimer = 0f;
+			}
 	}
 	
 	public float getWidth(){

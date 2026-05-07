@@ -36,17 +36,18 @@ public class GameConstants {
 	public static float barreMax = 0.8f;
 	public static float ecart = barreNormale;
 	//Objet modification vitesse balle
+	public static final float BASE_BALL_CROSS_SCREEN_SECONDS = 1.5f;
 	public static float vitesseBalleMin = 0.25f;
 	public static float vitesseBalleNormale = 0.5f;
 	public static float vitesseBalleMax = 0.75f;
 	public static float vitesseBalle = vitesseBalleNormale;
 	public static float vitesseBalleScale = 1f;
-	public static long vitesseBalleTime;
+	public static float vitesseBalleTimer;
 	//Gestion du bouclier
 	public static boolean bouclierActif = false;
 	//Gestion du laser
 	public static boolean laserActif = false;
-	public static long laserTime;
+	public static float laserTimer;
 	public static int tirs = 0;
 	//Nombre de vies usées
 	public static int viesPerdues;
